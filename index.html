@@ -1,0 +1,1831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEXUS-AI // Face Tracking System</title>
+<script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;400;500;600;700&family=Orbitron:wght@400;700;900&display=swap');
+
+  :root {
+    --cyan: #00f5ff;
+    --cyan-dim: rgba(0,245,255,0.15);
+    --cyan-glow: rgba(0,245,255,0.5);
+    --purple: #bf00ff;
+    --purple-dim: rgba(191,0,255,0.15);
+    --green: #00ff88;
+    --red: #ff003c;
+    --amber: #ffaa00;
+    --bg: #020408;
+    --bg2: #050d14;
+    --bg3: #0a1520;
+    --panel: rgba(5,18,30,0.85);
+    --border: rgba(0,245,255,0.2);
+    --text: #a8d8e8;
+    --text-dim: #4a7a8a;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    font-family: 'Rajdhani', sans-serif;
+    color: var(--text);
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    position: relative;
+  }
+
+  /* Animated grid background */
+  #grid-bg {
+    position: fixed; inset: 0; z-index: 0;
+    background-image:
+      linear-gradient(rgba(0,245,255,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,245,255,0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    animation: gridShift 20s linear infinite;
+  }
+
+  @keyframes gridShift {
+    0% { background-position: 0 0; }
+    100% { background-position: 40px 40px; }
+  }
+
+  /* Corner decorations */
+  .corner-deco {
+    position: fixed; width: 80px; height: 80px; z-index: 1; pointer-events: none;
+  }
+  .corner-deco.tl { top: 0; left: 0; border-top: 2px solid var(--cyan); border-left: 2px solid var(--cyan); }
+  .corner-deco.tr { top: 0; right: 0; border-top: 2px solid var(--cyan); border-right: 2px solid var(--cyan); }
+  .corner-deco.bl { bottom: 0; left: 0; border-bottom: 2px solid var(--cyan); border-left: 2px solid var(--cyan); }
+  .corner-deco.br { bottom: 0; right: 0; border-bottom: 2px solid var(--cyan); border-right: 2px solid var(--cyan); }
+
+  /* Scan line effect */
+  #scan-line {
+    position: fixed; left: 0; right: 0; height: 2px; z-index: 5; pointer-events: none;
+    background: linear-gradient(90deg, transparent, var(--cyan), var(--purple), var(--cyan), transparent);
+    opacity: 0.4;
+    animation: scanDown 6s linear infinite;
+  }
+  @keyframes scanDown {
+    0% { top: -2px; }
+    100% { top: 100vh; }
+  }
+
+  /* Header */
+  #header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+    height: 56px;
+    background: linear-gradient(180deg, rgba(0,0,0,0.95), rgba(2,4,8,0.8));
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px;
+    backdrop-filter: blur(10px);
+  }
+
+  .logo {
+    font-family: 'Orbitron', monospace;
+    font-size: 18px;
+    font-weight: 900;
+    letter-spacing: 4px;
+    color: var(--cyan);
+    text-shadow: 0 0 20px var(--cyan-glow);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .logo-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 10px var(--green);
+    animation: pulse 1.5s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(0.8)} }
+
+  .header-status {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+
+  #sys-clock {
+    font-family: 'Orbitron', monospace;
+    font-size: 13px;
+    color: var(--cyan);
+    letter-spacing: 2px;
+  }
+
+  /* Main layout */
+  #app {
+    position: fixed; inset: 0;
+    padding: 56px 0 0 0;
+    display: flex;
+    z-index: 10;
+    overflow: hidden;
+  }
+
+  /* Left panel */
+  #left-panel {
+    width: 260px;
+    min-width: 260px;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    backdrop-filter: blur(20px);
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  /* Center - camera area */
+  #center {
+    flex: 1;
+    position: relative;
+    background: #000;
+    overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* Right panel */
+  #right-panel {
+    width: 240px;
+    min-width: 240px;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    backdrop-filter: blur(20px);
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  /* Panel sections */
+  .panel-section {
+    border-bottom: 1px solid var(--border);
+    padding: 14px;
+  }
+
+  .section-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 9px;
+    letter-spacing: 3px;
+    color: var(--cyan);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .section-title::before {
+    content: '';
+    display: block;
+    width: 3px; height: 3px;
+    background: var(--cyan);
+    box-shadow: 0 0 6px var(--cyan);
+  }
+
+  /* Stats grid */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .stat-box {
+    background: rgba(0,245,255,0.03);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px;
+    position: relative;
+    overflow: hidden;
+  }
+  .stat-box::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+    opacity: 0.5;
+  }
+
+  .stat-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+
+  .stat-value {
+    font-family: 'Orbitron', monospace;
+    font-size: 18px;
+    color: var(--cyan);
+    text-shadow: 0 0 10px var(--cyan-glow);
+    line-height: 1;
+  }
+
+  .stat-value.green { color: var(--green); text-shadow: 0 0 10px rgba(0,255,136,0.5); }
+  .stat-value.amber { color: var(--amber); text-shadow: 0 0 10px rgba(255,170,0,0.5); }
+  .stat-value.red   { color: var(--red);   text-shadow: 0 0 10px rgba(255,0,60,0.5); }
+  .stat-value.purple{ color: var(--purple); text-shadow: 0 0 10px rgba(191,0,255,0.5); }
+
+  .stat-unit {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    color: var(--text-dim);
+  }
+
+  /* Confidence bar */
+  .conf-bar-wrap {
+    margin-top: 6px;
+  }
+  .conf-bar-label {
+    display: flex; justify-content: space-between;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    color: var(--text-dim);
+    margin-bottom: 4px;
+  }
+  .conf-bar {
+    height: 4px;
+    background: rgba(255,255,255,0.05);
+    border-radius: 2px;
+    overflow: hidden;
+    position: relative;
+  }
+  .conf-bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    background: linear-gradient(90deg, var(--cyan), var(--purple));
+    box-shadow: 0 0 8px var(--cyan-glow);
+    transition: width 0.3s ease;
+    width: 0%;
+  }
+
+  /* Emotion bars */
+  .emotion-row {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 6px;
+  }
+  .emotion-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    color: var(--text-dim);
+    width: 60px;
+    text-transform: uppercase;
+  }
+  .emotion-bar {
+    flex: 1; height: 3px;
+    background: rgba(255,255,255,0.05);
+    border-radius: 2px; overflow: hidden;
+  }
+  .emotion-fill {
+    height: 100%; border-radius: 2px;
+    transition: width 0.4s ease;
+    width: 0%;
+  }
+  .ef-happy   { background: var(--green); box-shadow: 0 0 4px rgba(0,255,136,0.6); }
+  .ef-sad     { background: #4488ff; box-shadow: 0 0 4px rgba(68,136,255,0.6); }
+  .ef-angry   { background: var(--red); box-shadow: 0 0 4px rgba(255,0,60,0.6); }
+  .ef-fearful { background: var(--purple); box-shadow: 0 0 4px rgba(191,0,255,0.6); }
+  .ef-disgust { background: #aa00ff; box-shadow: 0 0 4px rgba(170,0,255,0.6); }
+  .ef-surprised{background: var(--amber); box-shadow: 0 0 4px rgba(255,170,0,0.6); }
+  .ef-neutral { background: var(--text-dim); }
+
+  .emotion-pct {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    color: var(--text-dim);
+    width: 28px; text-align: right;
+  }
+
+  /* Dominant emotion badge */
+  #dominant-badge {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 2px;
+    font-family: 'Orbitron', monospace;
+    font-size: 10px;
+    letter-spacing: 2px;
+    background: rgba(0,245,255,0.1);
+    border: 1px solid var(--cyan);
+    color: var(--cyan);
+    text-shadow: 0 0 8px var(--cyan-glow);
+    margin-bottom: 10px;
+    text-transform: uppercase;
+    transition: all 0.3s ease;
+  }
+
+  /* Buttons */
+  .btn-group {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .btn {
+    padding: 8px 6px;
+    background: rgba(0,245,255,0.05);
+    border: 1px solid rgba(0,245,255,0.25);
+    border-radius: 3px;
+    color: var(--cyan);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+  }
+
+  .btn:hover {
+    background: rgba(0,245,255,0.15);
+    border-color: var(--cyan);
+    box-shadow: 0 0 12px rgba(0,245,255,0.3);
+    color: #fff;
+  }
+
+  .btn:active { transform: scale(0.97); }
+
+  .btn.btn-start {
+    grid-column: 1 / -1;
+    padding: 10px;
+    font-size: 11px;
+    background: rgba(0,245,255,0.1);
+    border-color: var(--cyan);
+    box-shadow: 0 0 15px rgba(0,245,255,0.2);
+  }
+
+  .btn.btn-stop {
+    grid-column: 1 / -1;
+    padding: 10px;
+    font-size: 11px;
+    background: rgba(255,0,60,0.1);
+    border-color: var(--red);
+    color: var(--red);
+    box-shadow: 0 0 15px rgba(255,0,60,0.2);
+    display: none;
+  }
+  .btn.btn-stop:hover {
+    background: rgba(255,0,60,0.2);
+    box-shadow: 0 0 20px rgba(255,0,60,0.4);
+  }
+
+  .btn.btn-rec {
+    background: rgba(255,0,60,0.05);
+    border-color: rgba(255,0,60,0.3);
+    color: var(--red);
+  }
+  .btn.btn-rec:hover {
+    background: rgba(255,0,60,0.15);
+    box-shadow: 0 0 12px rgba(255,0,60,0.3);
+  }
+  .btn.btn-rec.recording {
+    background: rgba(255,0,60,0.2);
+    border-color: var(--red);
+    box-shadow: 0 0 15px rgba(255,0,60,0.5);
+    animation: recPulse 1s ease-in-out infinite;
+  }
+  @keyframes recPulse { 0%,100%{box-shadow:0 0 8px rgba(255,0,60,0.4)} 50%{box-shadow:0 0 20px rgba(255,0,60,0.8)} }
+
+  /* Toggle switches */
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 0;
+    border-bottom: 1px solid rgba(0,245,255,0.05);
+  }
+  .toggle-row:last-child { border-bottom: none; }
+
+  .toggle-name {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--text);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+
+  .toggle {
+    position: relative;
+    width: 32px; height: 16px;
+    cursor: pointer;
+  }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .toggle-slider {
+    position: absolute; inset: 0;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(0,245,255,0.2);
+    border-radius: 8px;
+    transition: all 0.3s;
+  }
+  .toggle-slider::before {
+    content: '';
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    transition: all 0.3s;
+  }
+  .toggle input:checked + .toggle-slider {
+    background: rgba(0,245,255,0.15);
+    border-color: var(--cyan);
+    box-shadow: 0 0 8px rgba(0,245,255,0.3);
+  }
+  .toggle input:checked + .toggle-slider::before {
+    transform: translateX(16px);
+    background: var(--cyan);
+    box-shadow: 0 0 6px var(--cyan-glow);
+  }
+
+  /* Slider */
+  .slider-wrap { padding: 4px 0; }
+  .slider-top {
+    display: flex; justify-content: space-between;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px; color: var(--text-dim);
+    margin-bottom: 6px;
+  }
+  .slider-val { color: var(--cyan); }
+  input[type=range].neon-slider {
+    -webkit-appearance: none;
+    width: 100%; height: 3px;
+    background: rgba(0,245,255,0.1);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+  input[type=range].neon-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 8px var(--cyan-glow);
+  }
+
+  /* Log */
+  #activity-log {
+    height: 130px;
+    overflow-y: auto;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    color: var(--text-dim);
+    line-height: 1.8;
+  }
+  #activity-log::-webkit-scrollbar { width: 2px; }
+  #activity-log::-webkit-scrollbar-track { background: transparent; }
+  #activity-log::-webkit-scrollbar-thumb { background: var(--cyan); }
+
+  .log-entry {
+    display: flex; gap: 6px;
+    padding: 1px 0;
+  }
+  .log-time { color: var(--purple); min-width: 60px; }
+  .log-msg { color: var(--text-dim); }
+  .log-msg.ok { color: var(--green); }
+  .log-msg.warn { color: var(--amber); }
+  .log-msg.err { color: var(--red); }
+
+  /* Camera area */
+  #camera-container {
+    position: relative;
+    width: 100%; height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    background: #000;
+  }
+
+  #video {
+    position: absolute;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+  }
+
+  #overlay-canvas {
+    position: absolute;
+    width: 100%; height: 100%;
+    top: 0; left: 0;
+    pointer-events: none;
+  }
+
+  /* HUD overlays on camera */
+  .hud-corner {
+    position: absolute;
+    width: 30px; height: 30px;
+    pointer-events: none; z-index: 20;
+  }
+  .hud-corner.hud-tl { top: 16px; left: 16px; border-top: 2px solid var(--cyan); border-left: 2px solid var(--cyan); opacity: 0.7; }
+  .hud-corner.hud-tr { top: 16px; right: 16px; border-top: 2px solid var(--cyan); border-right: 2px solid var(--cyan); opacity: 0.7; }
+  .hud-corner.hud-bl { bottom: 16px; left: 16px; border-bottom: 2px solid var(--cyan); border-left: 2px solid var(--cyan); opacity: 0.7; }
+  .hud-corner.hud-br { bottom: 16px; right: 16px; border-bottom: 2px solid var(--cyan); border-right: 2px solid var(--cyan); opacity: 0.7; }
+
+  /* Loading overlay */
+  #loading-overlay {
+    position: absolute; inset: 0; z-index: 50;
+    background: rgba(0,0,0,0.92);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 20px;
+  }
+
+  .loading-ring {
+    width: 80px; height: 80px;
+    border-radius: 50%;
+    border: 2px solid rgba(0,245,255,0.1);
+    border-top-color: var(--cyan);
+    border-right-color: var(--purple);
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .loading-text {
+    font-family: 'Orbitron', monospace;
+    font-size: 11px;
+    letter-spacing: 4px;
+    color: var(--cyan);
+    text-align: center;
+  }
+
+  .loading-sub {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 2px;
+    text-align: center;
+  }
+
+  /* No-camera placeholder */
+  #placeholder {
+    position: absolute; inset: 0; z-index: 10;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 16px;
+  }
+
+  .placeholder-icon {
+    width: 80px; height: 80px;
+    border: 2px solid rgba(0,245,255,0.2);
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 32px;
+    color: rgba(0,245,255,0.3);
+    animation: breathe 3s ease-in-out infinite;
+  }
+  @keyframes breathe { 0%,100%{transform:scale(1);opacity:0.5} 50%{transform:scale(1.05);opacity:1} }
+
+  .placeholder-text {
+    font-family: 'Orbitron', monospace;
+    font-size: 13px;
+    letter-spacing: 3px;
+    color: rgba(0,245,255,0.4);
+    text-align: center;
+  }
+
+  .placeholder-sub {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 2px;
+    text-align: center;
+    max-width: 300px;
+    line-height: 1.8;
+  }
+
+  /* Radar */
+  #radar-container {
+    position: relative;
+    width: 120px; height: 120px;
+    margin: 0 auto;
+  }
+
+  #radar-canvas {
+    width: 120px; height: 120px;
+  }
+
+  /* Face info cards */
+  .face-card {
+    background: rgba(0,245,255,0.03);
+    border: 1px solid rgba(0,245,255,0.15);
+    border-radius: 4px;
+    padding: 8px;
+    margin-bottom: 6px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.3s;
+  }
+  .face-card.active {
+    border-color: rgba(0,245,255,0.4);
+    box-shadow: 0 0 12px rgba(0,245,255,0.1) inset;
+  }
+  .face-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .face-card.active::before { opacity: 0.6; }
+
+  .face-card-id {
+    font-family: 'Orbitron', monospace;
+    font-size: 9px;
+    color: var(--cyan);
+    letter-spacing: 2px;
+    margin-bottom: 6px;
+  }
+
+  .face-prop {
+    display: flex; justify-content: space-between;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    color: var(--text-dim);
+    padding: 2px 0;
+  }
+  .face-prop-val { color: var(--text); }
+
+  /* Status indicator */
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 8px;
+    border-radius: 10px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .status-pill.active { background: rgba(0,255,136,0.1); border: 1px solid rgba(0,255,136,0.3); color: var(--green); }
+  .status-pill.idle   { background: rgba(255,170,0,0.1); border: 1px solid rgba(255,170,0,0.3); color: var(--amber); }
+  .status-pill.error  { background: rgba(255,0,60,0.1);  border: 1px solid rgba(255,0,60,0.3);  color: var(--red); }
+  .status-pill-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: pulse 1.5s infinite; }
+
+  /* FPS badge */
+  #fps-badge {
+    position: absolute;
+    top: 16px; right: 16px;
+    z-index: 30;
+    font-family: 'Orbitron', monospace;
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--green);
+    background: rgba(0,0,0,0.6);
+    border: 1px solid rgba(0,255,136,0.3);
+    padding: 4px 8px;
+    border-radius: 3px;
+    display: none;
+  }
+
+  /* Scan animation overlay */
+  #scan-overlay {
+    position: absolute; inset: 0; z-index: 15; pointer-events: none;
+    background: linear-gradient(180deg,
+      transparent 0%,
+      rgba(0,245,255,0.03) 49%,
+      rgba(0,245,255,0.08) 50%,
+      transparent 100%);
+    background-size: 100% 4px;
+    animation: scanLines 0.1s linear infinite;
+  }
+  @keyframes scanLines {
+    0% { background-position: 0 0; }
+    100% { background-position: 0 4px; }
+  }
+
+  /* Mobile / bottom bar */
+  #mobile-controls {
+    display: none;
+  }
+
+  /* Scrollbar styles */
+  #left-panel::-webkit-scrollbar,
+  #right-panel::-webkit-scrollbar { width: 2px; }
+  #left-panel::-webkit-scrollbar-track,
+  #right-panel::-webkit-scrollbar-track { background: transparent; }
+  #left-panel::-webkit-scrollbar-thumb,
+  #right-panel::-webkit-scrollbar-thumb { background: rgba(0,245,255,0.3); }
+
+  /* Privacy notice */
+  #privacy-bar {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    z-index: 200;
+    background: rgba(0,0,0,0.9);
+    border-top: 1px solid rgba(255,170,0,0.3);
+    padding: 10px 20px;
+    display: flex; align-items: center; justify-content: space-between; gap: 20px;
+    backdrop-filter: blur(10px);
+  }
+  .privacy-text {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    color: var(--amber);
+    letter-spacing: 1px;
+  }
+  .btn-privacy {
+    padding: 5px 14px;
+    background: rgba(255,170,0,0.1);
+    border: 1px solid rgba(255,170,0,0.4);
+    border-radius: 2px;
+    color: var(--amber);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    cursor: pointer;
+    letter-spacing: 1px;
+    white-space: nowrap;
+  }
+  .btn-privacy:hover { background: rgba(255,170,0,0.2); }
+
+  /* Screenshot flash */
+  #flash {
+    position: fixed; inset: 0; z-index: 999;
+    background: white; opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.1s;
+  }
+
+  /* Tooltip */
+  .tooltip {
+    position: relative;
+  }
+  .tooltip-text {
+    display: none;
+    position: absolute;
+    bottom: 120%;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.9);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    padding: 4px 8px;
+    border-radius: 2px;
+    white-space: nowrap;
+    z-index: 100;
+  }
+  .tooltip:hover .tooltip-text { display: block; }
+
+  /* Error modal */
+  #error-modal {
+    display: none;
+    position: fixed; inset: 0; z-index: 500;
+    background: rgba(0,0,0,0.85);
+    backdrop-filter: blur(5px);
+    align-items: center; justify-content: center;
+  }
+  #error-modal.show { display: flex; }
+  .error-box {
+    background: var(--bg3);
+    border: 1px solid var(--red);
+    border-radius: 6px;
+    padding: 24px;
+    max-width: 360px;
+    text-align: center;
+    box-shadow: 0 0 40px rgba(255,0,60,0.3);
+  }
+  .error-box h3 {
+    font-family: 'Orbitron', monospace;
+    font-size: 14px;
+    color: var(--red);
+    letter-spacing: 3px;
+    margin-bottom: 12px;
+  }
+  .error-box p {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--text-dim);
+    line-height: 1.8;
+    margin-bottom: 16px;
+  }
+
+  @media (max-width: 900px) {
+    #left-panel { width: 200px; min-width: 200px; }
+    #right-panel { width: 200px; min-width: 200px; }
+  }
+
+  @media (max-width: 680px) {
+    #left-panel, #right-panel { display: none; }
+    #mobile-controls {
+      display: flex;
+      position: fixed;
+      bottom: 50px; left: 0; right: 0;
+      z-index: 50;
+      padding: 8px 12px;
+      gap: 8px;
+      background: rgba(2,4,8,0.9);
+      border-top: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+    }
+    #mobile-controls .btn { flex: 1; }
+    #app { padding-bottom: 100px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="grid-bg"></div>
+<div id="scan-line"></div>
+<div class="corner-deco tl"></div>
+<div class="corner-deco tr"></div>
+<div class="corner-deco bl"></div>
+<div class="corner-deco br"></div>
+<div id="flash"></div>
+
+<!-- Header -->
+<header id="header">
+  <div class="logo">
+    <div class="logo-dot"></div>
+    NEXUS-AI
+    <span style="font-family:'Share Tech Mono';font-size:11px;color:var(--text-dim);font-weight:400;letter-spacing:2px;">// FACE TRACKER v3.7</span>
+  </div>
+  <div class="header-status">
+    <span id="sys-status">SYSTEM READY</span>
+  </div>
+  <div id="sys-clock">--:--:--</div>
+</header>
+
+<!-- Main App -->
+<div id="app">
+
+  <!-- LEFT PANEL -->
+  <div id="left-panel">
+
+    <!-- Camera Controls -->
+    <div class="panel-section">
+      <div class="section-title">Camera Control</div>
+      <div class="btn-group" style="grid-template-columns:1fr;gap:6px;margin-bottom:8px;">
+        <button class="btn btn-start" id="btn-start" onclick="startCamera()">⬡ INITIALIZE CAMERA</button>
+        <button class="btn btn-stop"  id="btn-stop"  onclick="stopCamera()">◼ TERMINATE FEED</button>
+      </div>
+      <div class="btn-group">
+        <button class="btn tooltip" onclick="switchCamera()">
+          ⇄ FLIP
+          <span class="tooltip-text">Switch front/back</span>
+        </button>
+        <button class="btn tooltip" onclick="toggleFullscreen()">
+          ⛶ FULL
+          <span class="tooltip-text">Fullscreen</span>
+        </button>
+        <button class="btn tooltip" onclick="takeScreenshot()">
+          ◉ SNAP
+          <span class="tooltip-text">Screenshot</span>
+        </button>
+        <button class="btn btn-rec tooltip" id="btn-rec" onclick="toggleRecord()">
+          ● REC
+          <span class="tooltip-text">Record video</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Live Stats -->
+    <div class="panel-section">
+      <div class="section-title">Live Stats</div>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-label">Faces</div>
+          <div class="stat-value green" id="stat-faces">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">FPS</div>
+          <div class="stat-value cyan" id="stat-fps">0<span class="stat-unit">fps</span></div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">X Pos</div>
+          <div class="stat-value" id="stat-x">---</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Y Pos</div>
+          <div class="stat-value" id="stat-y">---</div>
+        </div>
+      </div>
+      <div class="conf-bar-wrap" style="margin-top:10px;">
+        <div class="conf-bar-label">
+          <span>CONFIDENCE</span>
+          <span class="slider-val" id="conf-pct">0%</span>
+        </div>
+        <div class="conf-bar"><div class="conf-bar-fill" id="conf-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- Face Properties -->
+    <div class="panel-section">
+      <div class="section-title">AI Analysis</div>
+      <div id="face-cards-container">
+        <div style="font-family:'Share Tech Mono';font-size:9px;color:var(--text-dim);text-align:center;padding:20px 0;letter-spacing:2px;">
+          NO FACE DETECTED
+        </div>
+      </div>
+    </div>
+
+    <!-- Status -->
+    <div class="panel-section">
+      <div class="section-title">System Status</div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-family:'Share Tech Mono';font-size:9px;color:var(--text-dim);text-transform:uppercase;">Camera</span>
+          <span class="status-pill idle" id="cam-status-pill"><span class="status-pill-dot"></span>IDLE</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-family:'Share Tech Mono';font-size:9px;color:var(--text-dim);text-transform:uppercase;">Models</span>
+          <span class="status-pill idle" id="model-status-pill"><span class="status-pill-dot"></span>LOADING</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-family:'Share Tech Mono';font-size:9px;color:var(--text-dim);text-transform:uppercase;">Tracking</span>
+          <span class="status-pill idle" id="track-status-pill"><span class="status-pill-dot"></span>STANDBY</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-family:'Share Tech Mono';font-size:9px;color:var(--text-dim);text-transform:uppercase;">Record</span>
+          <span class="status-pill idle" id="rec-status-pill"><span class="status-pill-dot"></span>IDLE</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Activity Log -->
+    <div class="panel-section" style="flex:1;">
+      <div class="section-title">Activity Log</div>
+      <div id="activity-log"></div>
+    </div>
+
+  </div>
+
+  <!-- CENTER - Camera -->
+  <div id="center">
+    <div id="camera-container">
+      <div id="placeholder">
+        <div class="placeholder-icon">◉</div>
+        <div class="placeholder-text">NEXUS-AI TRACKER</div>
+        <div class="placeholder-sub">AWAITING CAMERA INITIALIZATION<br>PRESS INITIALIZE CAMERA TO BEGIN</div>
+      </div>
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="overlay-canvas"></canvas>
+      <div id="scan-overlay"></div>
+      <div class="hud-corner hud-tl"></div>
+      <div class="hud-corner hud-tr"></div>
+      <div class="hud-corner hud-bl"></div>
+      <div class="hud-corner hud-br"></div>
+      <div id="fps-badge">00 FPS</div>
+      <div id="loading-overlay" style="display:none;">
+        <div class="loading-ring"></div>
+        <div class="loading-text">LOADING AI MODELS</div>
+        <div class="loading-sub" id="loading-sub-text">INITIALIZING NEURAL NETWORKS...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div id="right-panel">
+
+    <!-- Emotion Analysis -->
+    <div class="panel-section">
+      <div class="section-title">Emotion Analysis</div>
+      <div id="dominant-badge">NEUTRAL</div>
+      <div id="emotion-bars">
+        <div class="emotion-row"><span class="emotion-label">HAPPY</span><div class="emotion-bar"><div class="emotion-fill ef-happy" id="ef-happy"></div></div><span class="emotion-pct" id="ep-happy">0%</span></div>
+        <div class="emotion-row"><span class="emotion-label">NEUTRAL</span><div class="emotion-bar"><div class="emotion-fill ef-neutral" id="ef-neutral"></div></div><span class="emotion-pct" id="ep-neutral">0%</span></div>
+        <div class="emotion-row"><span class="emotion-label">SAD</span><div class="emotion-bar"><div class="emotion-fill ef-sad" id="ef-sad"></div></div><span class="emotion-pct" id="ep-sad">0%</span></div>
+        <div class="emotion-row"><span class="emotion-label">ANGRY</span><div class="emotion-bar"><div class="emotion-fill ef-angry" id="ef-angry"></div></div><span class="emotion-pct" id="ep-angry">0%</span></div>
+        <div class="emotion-row"><span class="emotion-label">FEARFUL</span><div class="emotion-bar"><div class="emotion-fill ef-fearful" id="ef-fearful"></div></div><span class="emotion-pct" id="ep-fearful">0%</span></div>
+        <div class="emotion-row"><span class="emotion-label">DISGUST</span><div class="emotion-bar"><div class="emotion-fill ef-disgust" id="ef-disgust"></div></div><span class="emotion-pct" id="ep-disgust">0%</span></div>
+        <div class="emotion-row"><span class="emotion-label">SURPRISED</span><div class="emotion-bar"><div class="emotion-fill ef-surprised" id="ef-surprised"></div></div><span class="emotion-pct" id="ep-surprised">0%</span></div>
+      </div>
+    </div>
+
+    <!-- Radar -->
+    <div class="panel-section" style="text-align:center;">
+      <div class="section-title">Head Position</div>
+      <div id="radar-container">
+        <canvas id="radar-canvas" width="120" height="120"></canvas>
+      </div>
+    </div>
+
+    <!-- Settings -->
+    <div class="panel-section">
+      <div class="section-title">Settings</div>
+
+      <div class="slider-wrap">
+        <div class="slider-top">
+          <span>SENSITIVITY</span>
+          <span class="slider-val" id="sens-val">60%</span>
+        </div>
+        <input type="range" class="neon-slider" id="sensitivity" min="0" max="100" value="60"
+          oninput="document.getElementById('sens-val').textContent=this.value+'%'; settings.sensitivity=this.value/100;">
+      </div>
+
+      <div class="slider-wrap" style="margin-top:8px;">
+        <div class="slider-top">
+          <span>SMOOTHING</span>
+          <span class="slider-val" id="smooth-val">70%</span>
+        </div>
+        <input type="range" class="neon-slider" id="smoothing" min="0" max="100" value="70"
+          oninput="document.getElementById('smooth-val').textContent=this.value+'%'; settings.smoothing=this.value/100;">
+      </div>
+
+      <div style="margin-top:12px;">
+        <div class="toggle-row">
+          <span class="toggle-name">Landmarks</span>
+          <label class="toggle"><input type="checkbox" id="tog-landmarks" checked onchange="settings.landmarks=this.checked;"><span class="toggle-slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-name">Expressions</span>
+          <label class="toggle"><input type="checkbox" id="tog-expressions" checked onchange="settings.expressions=this.checked;"><span class="toggle-slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-name">FPS Counter</span>
+          <label class="toggle"><input type="checkbox" id="tog-fps" checked onchange="toggleFPSBadge(this.checked);"><span class="toggle-slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-name">Box Labels</span>
+          <label class="toggle"><input type="checkbox" id="tog-labels" checked onchange="settings.labels=this.checked;"><span class="toggle-slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-name">Scan Lines</span>
+          <label class="toggle"><input type="checkbox" id="tog-scanlines" checked onchange="document.getElementById('scan-overlay').style.display=this.checked?'block':'none';"><span class="toggle-slider"></span></label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Color theme -->
+    <div class="panel-section">
+      <div class="section-title">Accent Color</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <div onclick="setAccent('#00f5ff')" style="width:24px;height:24px;border-radius:50%;background:#00f5ff;cursor:pointer;border:2px solid rgba(255,255,255,0.3);box-shadow:0 0 8px #00f5ff;"></div>
+        <div onclick="setAccent('#bf00ff')" style="width:24px;height:24px;border-radius:50%;background:#bf00ff;cursor:pointer;border:2px solid rgba(255,255,255,0.3);box-shadow:0 0 8px #bf00ff;"></div>
+        <div onclick="setAccent('#00ff88')" style="width:24px;height:24px;border-radius:50%;background:#00ff88;cursor:pointer;border:2px solid rgba(255,255,255,0.3);box-shadow:0 0 8px #00ff88;"></div>
+        <div onclick="setAccent('#ff6600')" style="width:24px;height:24px;border-radius:50%;background:#ff6600;cursor:pointer;border:2px solid rgba(255,255,255,0.3);box-shadow:0 0 8px #ff6600;"></div>
+        <div onclick="setAccent('#ff003c')" style="width:24px;height:24px;border-radius:50%;background:#ff003c;cursor:pointer;border:2px solid rgba(255,255,255,0.3);box-shadow:0 0 8px #ff003c;"></div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+<!-- Mobile Controls -->
+<div id="mobile-controls">
+  <button class="btn" id="mbtn-start" onclick="startCamera()" style="grid-column:1/-1;">⬡ START</button>
+  <button class="btn" id="mbtn-stop" onclick="stopCamera()" style="display:none;">◼ STOP</button>
+  <button class="btn" onclick="takeScreenshot()">◉ SNAP</button>
+  <button class="btn" onclick="toggleRecord()">● REC</button>
+</div>
+
+<!-- Privacy Notice -->
+<div id="privacy-bar">
+  <div class="privacy-text">⚠ PRIVACY: All face processing runs LOCALLY in your browser. No data is sent to any server. Your camera feed never leaves this device.</div>
+  <button class="btn-privacy" onclick="document.getElementById('privacy-bar').style.display='none'">UNDERSTOOD</button>
+</div>
+
+<!-- Error Modal -->
+<div id="error-modal">
+  <div class="error-box">
+    <h3>⚠ SYSTEM ERROR</h3>
+    <p id="error-msg">Camera access was denied. Please allow camera permissions and refresh the page.</p>
+    <button class="btn" onclick="closeError()" style="width:100%;margin-top:4px;">ACKNOWLEDGE</button>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// NEXUS-AI Face Tracker — Core Script
+// ============================================================
+
+// --- State ---
+const state = {
+  running: false,
+  modelsLoaded: false,
+  stream: null,
+  facingMode: 'user',
+  mediaRecorder: null,
+  recording: false,
+  recordChunks: [],
+  animFrame: null,
+  lastFrameTime: 0,
+  fps: 0,
+  fpsArr: [],
+  detections: [],
+  smoothedBoxes: [],
+  totalFrames: 0,
+};
+
+const settings = {
+  sensitivity: 0.6,
+  smoothing: 0.7,
+  landmarks: true,
+  expressions: true,
+  labels: true,
+};
+
+// Accent color
+let accentColor = '#00f5ff';
+
+// --- DOM refs ---
+const video = document.getElementById('video');
+const overlayCanvas = document.getElementById('overlay-canvas');
+const ctx = overlayCanvas.getContext('2d');
+const radarCanvas = document.getElementById('radar-canvas');
+const radarCtx = radarCanvas.getContext('2d');
+
+// --- Clock ---
+function updateClock() {
+  const now = new Date();
+  const h = String(now.getHours()).padStart(2,'0');
+  const m = String(now.getMinutes()).padStart(2,'0');
+  const s = String(now.getSeconds()).padStart(2,'0');
+  document.getElementById('sys-clock').textContent = `${h}:${m}:${s}`;
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// --- Log ---
+function log(msg, type='') {
+  const el = document.getElementById('activity-log');
+  const now = new Date();
+  const ts = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  entry.innerHTML = `<span class="log-time">${ts}</span><span class="log-msg ${type}">${msg}</span>`;
+  el.insertBefore(entry, el.firstChild);
+  if (el.children.length > 50) el.removeChild(el.lastChild);
+}
+
+// --- Model Loading ---
+const MODEL_CDN = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model/';
+
+async function loadModels() {
+  showLoading('LOADING DETECTION MODELS...');
+  log('Loading AI models...', 'warn');
+  try {
+    await Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_CDN),
+      faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL_CDN),
+      faceapi.nets.faceExpressionNet.loadFromUri(MODEL_CDN),
+      faceapi.nets.ageGenderNet.loadFromUri(MODEL_CDN),
+    ]);
+    state.modelsLoaded = true;
+    setPill('model-status-pill', 'READY', 'active');
+    log('All models loaded OK', 'ok');
+    hideLoading();
+    return true;
+  } catch(e) {
+    log('Model load failed: ' + e.message, 'err');
+    setPill('model-status-pill', 'ERROR', 'error');
+    hideLoading();
+    showError('Failed to load AI models. Check your internet connection and reload.');
+    return false;
+  }
+}
+
+// --- Camera ---
+async function startCamera() {
+  if (state.running) return;
+  if (!state.modelsLoaded) {
+    const ok = await loadModels();
+    if (!ok) return;
+  }
+  showLoading('REQUESTING CAMERA...');
+  try {
+    state.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: state.facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    video.srcObject = state.stream;
+    await new Promise(res => video.onloadedmetadata = res);
+    video.play();
+    state.running = true;
+    hideLoading();
+    document.getElementById('placeholder').style.display = 'none';
+    document.getElementById('fps-badge').style.display = 'block';
+    document.getElementById('btn-start').style.display = 'none';
+    document.getElementById('btn-stop').style.display = 'block';
+    document.getElementById('mbtn-start') && (document.getElementById('mbtn-start').style.display = 'none');
+    document.getElementById('mbtn-stop') && (document.getElementById('mbtn-stop').style.display = 'block');
+    setPill('cam-status-pill', 'ACTIVE', 'active');
+    setPill('track-status-pill', 'RUNNING', 'active');
+    document.getElementById('sys-status').textContent = 'TRACKING ACTIVE';
+    log('Camera initialized', 'ok');
+    resizeCanvas();
+    detectLoop();
+  } catch(e) {
+    hideLoading();
+    log('Camera error: ' + e.message, 'err');
+    setPill('cam-status-pill', 'ERROR', 'error');
+    showError('Camera access denied or unavailable. Please allow camera permissions in your browser settings.');
+  }
+}
+
+function stopCamera() {
+  if (!state.running) return;
+  state.running = false;
+  if (state.animFrame) cancelAnimationFrame(state.animFrame);
+  if (state.stream) state.stream.getTracks().forEach(t => t.stop());
+  video.srcObject = null;
+  ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+  document.getElementById('placeholder').style.display = 'flex';
+  document.getElementById('fps-badge').style.display = 'none';
+  document.getElementById('btn-start').style.display = 'block';
+  document.getElementById('btn-stop').style.display = 'none';
+  document.getElementById('mbtn-start') && (document.getElementById('mbtn-start').style.display = 'block');
+  document.getElementById('mbtn-stop') && (document.getElementById('mbtn-stop').style.display = 'none');
+  setPill('cam-status-pill', 'IDLE', 'idle');
+  setPill('track-status-pill', 'STANDBY', 'idle');
+  document.getElementById('sys-status').textContent = 'SYSTEM READY';
+  resetUI();
+  log('Camera stopped', 'warn');
+  if (state.recording) toggleRecord();
+}
+
+async function switchCamera() {
+  state.facingMode = state.facingMode === 'user' ? 'environment' : 'user';
+  if (state.running) {
+    stopCamera();
+    setTimeout(startCamera, 300);
+  }
+  log('Camera flipped', '');
+}
+
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(()=>{});
+  } else {
+    document.exitFullscreen();
+  }
+}
+
+// --- Canvas Resize ---
+function resizeCanvas() {
+  const container = document.getElementById('camera-container');
+  overlayCanvas.width = container.offsetWidth;
+  overlayCanvas.height = container.offsetHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+
+// --- Detection Loop ---
+async function detectLoop() {
+  if (!state.running) return;
+
+  const now = performance.now();
+  const elapsed = now - state.lastFrameTime;
+  const minInterval = 1000 / 30; // max 30fps detection
+
+  if (elapsed >= minInterval) {
+    state.lastFrameTime = now;
+
+    // FPS calculation
+    const instantFPS = Math.round(1000 / (elapsed || 16));
+    state.fpsArr.push(instantFPS);
+    if (state.fpsArr.length > 20) state.fpsArr.shift();
+    state.fps = Math.round(state.fpsArr.reduce((a,b)=>a+b,0) / state.fpsArr.length);
+    document.getElementById('stat-fps').innerHTML = state.fps + '<span class="stat-unit">fps</span>';
+    document.getElementById('fps-badge').textContent = state.fps + ' FPS';
+
+    if (video.readyState === 4) {
+      try {
+        const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.3 + (1 - settings.sensitivity) * 0.4 });
+        const detections = await faceapi
+          .detectAllFaces(video, opts)
+          .withFaceLandmarks(true)
+          .withFaceExpressions()
+          .withAgeAndGender();
+
+        state.detections = detections;
+        updateUI(detections);
+        drawOverlay(detections);
+        updateRadar(detections);
+      } catch(e) {}
+    }
+  }
+
+  state.animFrame = requestAnimationFrame(detectLoop);
+}
+
+// --- Smooth boxes ---
+function getSmoothed(detections) {
+  const alpha = 1 - settings.smoothing * 0.9;
+  const next = [];
+  detections.forEach((det, i) => {
+    const b = det.detection.box;
+    if (state.smoothedBoxes[i]) {
+      const prev = state.smoothedBoxes[i];
+      next[i] = {
+        x: prev.x + (b.x - prev.x) * alpha,
+        y: prev.y + (b.y - prev.y) * alpha,
+        width: prev.width + (b.width - prev.width) * alpha,
+        height: prev.height + (b.height - prev.height) * alpha,
+      };
+    } else {
+      next[i] = { x: b.x, y: b.y, width: b.width, height: b.height };
+    }
+  });
+  state.smoothedBoxes = next;
+  return next;
+}
+
+// --- Draw Overlay ---
+function drawOverlay(detections) {
+  const cw = overlayCanvas.width;
+  const ch = overlayCanvas.height;
+  ctx.clearRect(0, 0, cw, ch);
+
+  if (!detections || detections.length === 0) return;
+
+  // Scale factors (video might be different size from canvas)
+  const vw = video.videoWidth || cw;
+  const vh = video.videoHeight || ch;
+
+  // Compute cover scaling (mirrors CSS object-fit:cover + scaleX(-1))
+  const scaleX = cw / vw;
+  const scaleY = ch / vh;
+  const scale = Math.max(scaleX, scaleY);
+  const offsetX = (cw - vw * scale) / 2;
+  const offsetY = (ch - vh * scale) / 2;
+
+  // Helper: transform video-space to canvas-space (accounting for mirror)
+  function tx(x) { return cw - (x * scale + offsetX); } // mirrored
+  function ty(y) { return y * scale + offsetY; }
+  function tw(w) { return w * scale; }
+  function th(h) { return h * scale; }
+
+  const smoothed = getSmoothed(detections);
+
+  detections.forEach((det, i) => {
+    const sb = smoothed[i] || det.detection.box;
+    const score = det.detection.score;
+    const landmarks = det.landmarks;
+    const expr = det.expressions;
+    const age = det.age ? Math.round(det.age) : null;
+    const gender = det.gender;
+
+    // Box coords in canvas space
+    const bx = tx(sb.x + sb.width);
+    const by = ty(sb.y);
+    const bw = tw(sb.width);
+    const bh = th(sb.height);
+
+    // === Draw bounding box ===
+    const baseColor = i === 0 ? accentColor : '#bf00ff';
+    const glowColor = baseColor + '66';
+
+    ctx.save();
+
+    // Outer glow
+    ctx.shadowColor = baseColor;
+    ctx.shadowBlur = 20;
+
+    // Main box
+    ctx.strokeStyle = baseColor;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(bx, by, bw, bh);
+
+    ctx.shadowBlur = 0;
+
+    // Corner accents
+    const cs = 18; // corner size
+    ctx.strokeStyle = baseColor;
+    ctx.lineWidth = 2.5;
+    ctx.shadowColor = baseColor;
+    ctx.shadowBlur = 8;
+
+    // Top-left
+    ctx.beginPath(); ctx.moveTo(bx, by + cs); ctx.lineTo(bx, by); ctx.lineTo(bx + cs, by); ctx.stroke();
+    // Top-right
+    ctx.beginPath(); ctx.moveTo(bx+bw-cs, by); ctx.lineTo(bx+bw, by); ctx.lineTo(bx+bw, by+cs); ctx.stroke();
+    // Bottom-left
+    ctx.beginPath(); ctx.moveTo(bx, by+bh-cs); ctx.lineTo(bx, by+bh); ctx.lineTo(bx+cs, by+bh); ctx.stroke();
+    // Bottom-right
+    ctx.beginPath(); ctx.moveTo(bx+bw-cs, by+bh); ctx.lineTo(bx+bw, by+bh); ctx.lineTo(bx+bw, by+bh-cs); ctx.stroke();
+
+    ctx.shadowBlur = 0;
+
+    // Center crosshair
+    const cx_ = bx + bw/2;
+    const cy_ = by + bh/2;
+    ctx.strokeStyle = baseColor + 'aa';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath(); ctx.moveTo(cx_-8, cy_); ctx.lineTo(cx_+8, cy_); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx_, cy_-8); ctx.lineTo(cx_, cy_+8); ctx.stroke();
+
+    // Scanning animation line
+    const scanY = by + ((Date.now() % 2000) / 2000) * bh;
+    const scanGrad = ctx.createLinearGradient(bx, scanY, bx+bw, scanY);
+    scanGrad.addColorStop(0, 'transparent');
+    scanGrad.addColorStop(0.5, baseColor + '55');
+    scanGrad.addColorStop(1, 'transparent');
+    ctx.strokeStyle = scanGrad;
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(bx, scanY); ctx.lineTo(bx+bw, scanY); ctx.stroke();
+
+    // === Labels ===
+    if (settings.labels) {
+      // Top label bar
+      ctx.fillStyle = baseColor + '22';
+      ctx.fillRect(bx, by - 20, bw, 20);
+      ctx.strokeStyle = baseColor + '66';
+      ctx.lineWidth = 0.5;
+      ctx.strokeRect(bx, by - 20, bw, 20);
+
+      ctx.fillStyle = baseColor;
+      ctx.font = 'bold 9px "Share Tech Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`FACE-${String(i+1).padStart(2,'0')} :: ${Math.round(score*100)}%`, bx+4, by-7);
+
+      // Bottom label bar
+      if (age !== null) {
+        ctx.fillStyle = baseColor + '22';
+        ctx.fillRect(bx, by+bh, bw, 20);
+        ctx.strokeStyle = baseColor + '66';
+        ctx.lineWidth = 0.5;
+        ctx.strokeRect(bx, by+bh, bw, 20);
+        ctx.fillStyle = baseColor;
+        ctx.font = '9px "Share Tech Mono", monospace';
+        ctx.textAlign = 'left';
+        const genderStr = gender ? gender.toUpperCase() : '';
+        ctx.fillText(`AGE: ~${age}  |  ${genderStr}`, bx+4, by+bh+13);
+      }
+
+      // Dominant expression
+      if (expr && settings.expressions) {
+        const dominant = Object.entries(expr).sort((a,b) => b[1]-a[1])[0];
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 9px "Share Tech Mono", monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(dominant[0].toUpperCase(), bx+bw-4, by-7);
+      }
+    }
+
+    // === Landmarks ===
+    if (settings.landmarks && landmarks) {
+      const pts = landmarks.positions;
+
+      function mapPt(pt) {
+        return { x: tx(pt.x), y: ty(pt.y) };
+      }
+
+      // Draw landmark groups
+      function drawLandmarkLine(indices, color, width) {
+        if (!indices || indices.length === 0) return;
+        ctx.beginPath();
+        const p0 = mapPt(pts[indices[0]]);
+        ctx.moveTo(p0.x, p0.y);
+        for (let j=1; j<indices.length; j++) {
+          const p = mapPt(pts[indices[j]]);
+          ctx.lineTo(p.x, p.y);
+        }
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.stroke();
+      }
+
+      function dotAt(pt, color, r=2) {
+        const mp = mapPt(pt);
+        ctx.beginPath();
+        ctx.arc(mp.x, mp.y, r, 0, Math.PI*2);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+
+      const lmk = baseColor + 'cc';
+      const lmkFaint = baseColor + '55';
+
+      // Jawline (0-16)
+      drawLandmarkLine([...Array(17).keys()], lmkFaint, 0.8);
+      // Left eyebrow (17-21)
+      drawLandmarkLine([17,18,19,20,21], lmk, 1);
+      // Right eyebrow (22-26)
+      drawLandmarkLine([22,23,24,25,26], lmk, 1);
+      // Nose bridge (27-30)
+      drawLandmarkLine([27,28,29,30], lmkFaint, 0.8);
+      // Nose bottom (30-35)
+      drawLandmarkLine([30,31,32,33,34,35,30], lmkFaint, 0.8);
+      // Left eye (36-41)
+      drawLandmarkLine([36,37,38,39,40,41,36], lmk, 1);
+      // Right eye (42-47)
+      drawLandmarkLine([42,43,44,45,46,47,42], lmk, 1);
+      // Outer mouth (48-59)
+      drawLandmarkLine([48,49,50,51,52,53,54,55,56,57,58,59,48], lmk, 1);
+      // Inner mouth (60-67)
+      drawLandmarkLine([60,61,62,63,64,65,66,67,60], lmkFaint, 0.8);
+
+      // Highlight key points
+      [36,39,42,45,27,33,48,54,8].forEach(idx => {
+        if (pts[idx]) dotAt(pts[idx], baseColor, 2);
+      });
+    }
+
+    ctx.restore();
+  });
+}
+
+// --- Radar ---
+function updateRadar(detections) {
+  const rw = radarCanvas.width;
+  const rh = radarCanvas.height;
+  const cx = rw/2, cy = rh/2, r = rw/2 - 8;
+
+  radarCtx.clearRect(0, 0, rw, rh);
+
+  // BG circles
+  radarCtx.strokeStyle = 'rgba(0,245,255,0.1)';
+  radarCtx.lineWidth = 0.5;
+  [r*0.33, r*0.66, r].forEach(rad => {
+    radarCtx.beginPath();
+    radarCtx.arc(cx, cy, rad, 0, Math.PI*2);
+    radarCtx.stroke();
+  });
+
+  // Cross
+  radarCtx.beginPath(); radarCtx.moveTo(cx-r, cy); radarCtx.lineTo(cx+r, cy); radarCtx.stroke();
+  radarCtx.beginPath(); radarCtx.moveTo(cx, cy-r); radarCtx.lineTo(cx, cy+r); radarCtx.stroke();
+
+  // Sweep animation
+  const angle = ((Date.now() % 3000) / 3000) * Math.PI * 2;
+  const sweepGrad = radarCtx.createConicalGradient ? null : null;
+  radarCtx.save();
+  radarCtx.translate(cx, cy);
+  radarCtx.rotate(angle);
+  const sg = radarCtx.createLinearGradient(0, 0, r, 0);
+  sg.addColorStop(0, accentColor + 'aa');
+  sg.addColorStop(1, 'transparent');
+  radarCtx.fillStyle = sg;
+  radarCtx.beginPath();
+  radarCtx.moveTo(0, 0);
+  radarCtx.arc(0, 0, r, -0.3, 0.3);
+  radarCtx.closePath();
+  radarCtx.fill();
+  radarCtx.restore();
+
+  // Face blip
+  if (detections && detections.length > 0) {
+    const det = detections[0];
+    const box = det.detection.box;
+    const vw = video.videoWidth || 1;
+    const vh = video.videoHeight || 1;
+    const nx = (box.x + box.width/2) / vw * 2 - 1; // -1 to 1
+    const ny = (box.y + box.height/2) / vh * 2 - 1;
+
+    const bx = cx + nx * r * 0.85;
+    const by = cy + ny * r * 0.85;
+
+    radarCtx.shadowColor = accentColor;
+    radarCtx.shadowBlur = 8;
+    radarCtx.fillStyle = accentColor;
+    radarCtx.beginPath();
+    radarCtx.arc(bx, by, 4, 0, Math.PI*2);
+    radarCtx.fill();
+    radarCtx.shadowBlur = 0;
+
+    // Pulse rings
+    const pulse = (Date.now() % 1200) / 1200;
+    radarCtx.strokeStyle = accentColor + Math.round((1-pulse)*255).toString(16).padStart(2,'0');
+    radarCtx.lineWidth = 0.5;
+    radarCtx.beginPath();
+    radarCtx.arc(bx, by, 4 + pulse*12, 0, Math.PI*2);
+    radarCtx.stroke();
+  }
+
+  requestAnimationFrame(() => updateRadar(detections));
+}
+
+// Start radar even before detections
+updateRadar([]);
+
+// --- UI Updates ---
+function updateUI(detections) {
+  const count = detections.length;
+  document.getElementById('stat-faces').textContent = count;
+
+  if (count === 0) {
+    document.getElementById('stat-x').textContent = '---';
+    document.getElementById('stat-y').textContent = '---';
+    document.getElementById('conf-fill').style.width = '0%';
+    document.getElementById('conf-pct').textContent = '0%';
+    setPill('track-status-pill', 'SCANNING', 'idle');
+    resetEmotions();
+    document.getElementById('face-cards-container').innerHTML = `
+      <div style="font-family:'Share Tech Mono';font-size:9px;color:var(--text-dim);text-align:center;padding:20px 0;letter-spacing:2px;">
+        NO FACE DETECTED
+      </div>`;
+    return;
+  }
+
+  setPill('track-status-pill', 'LOCKED', 'active');
+
+  const first = detections[0];
+  const box = first.detection.box;
+  const score = first.detection.score;
+  const cx = Math.round(box.x + box.width/2);
+  const cy = Math.round(box.y + box.height/2);
+
+  document.getElementById('stat-x').textContent = cx;
+  document.getElementById('stat-y').textContent = cy;
+  const confPct = Math.round(score * 100);
+  document.getElementById('conf-fill').style.width = confPct + '%';
+  document.getElementById('conf-pct').textContent = confPct + '%';
+
+  // Emotions
+  if (first.expressions) {
+    const expr = first.expressions;
+    const dominated = Object.entries(expr).sort((a,b)=>b[1]-a[1])[0];
+    document.getElementById('dominant-badge').textContent = dominated[0].toUpperCase();
+
+    ['happy','sad','angry','fearful','disgusted','surprised','neutral'].forEach(e => {
+      const key = e === 'disgusted' ? 'disgust' : e;
+      const val = Math.round((expr[e] || 0) * 100);
+      const fillEl = document.getElementById('ef-' + key);
+      const pctEl = document.getElementById('ep-' + key);
+      if (fillEl) fillEl.style.width = val + '%';
+      if (pctEl) pctEl.textContent = val + '%';
+    });
+  }
+
+  // Face cards
+  const container = document.getElementById('face-cards-container');
+  let html = '';
+  detections.forEach((det, i) => {
+    const b = det.detection.box;
+    const s = Math.round(det.detection.score * 100);
+    const age = det.age ? Math.round(det.age) : 'N/A';
+    const gen = det.gender ? det.gender.charAt(0).toUpperCase() + det.gender.slice(1) : 'N/A';
+    const expr = det.expressions ? Object.entries(det.expressions).sort((a,b)=>b[1]-a[1])[0] : null;
+    html += `
+      <div class="face-card ${i===0?'active':''}">
+        <div class="face-card-id">[ FACE-${String(i+1).padStart(2,'0')} ]</div>
+        <div class="face-prop"><span>Confidence</span><span class="face-prop-val">${s}%</span></div>
+        <div class="face-prop"><span>Position</span><span class="face-prop-val">${Math.round(b.x+b.width/2)}, ${Math.round(b.y+b.height/2)}</span></div>
+        <div class="face-prop"><span>Size</span><span class="face-prop-val">${Math.round(b.width)}×${Math.round(b.height)}px</span></div>
+        <div class="face-prop"><span>Age Est.</span><span class="face-prop-val">${age} yrs</span></div>
+        <div class="face-prop"><span>Gender</span><span class="face-prop-val">${gen}</span></div>
+        ${expr ? `<div class="face-prop"><span>Emotion</span><span class="face-prop-val">${expr[0].toUpperCase()}</span></div>` : ''}
+      </div>`;
+  });
+  container.innerHTML = html;
+}
+
+function resetEmotions() {
+  ['happy','sad','angry','fearful','disgust','surprised','neutral'].forEach(e => {
+    const f = document.getElementById('ef-' + e);
+    const p = document.getElementById('ep-' + e);
+    if (f) f.style.width = '0%';
+    if (p) p.textContent = '0%';
+  });
+  document.getElementById('dominant-badge').textContent = 'NEUTRAL';
+}
+
+function resetUI() {
+  document.getElementById('stat-faces').textContent = '0';
+  document.getElementById('stat-fps').innerHTML = '0<span class="stat-unit">fps</span>';
+  document.getElementById('stat-x').textContent = '---';
+  document.getElementById('stat-y').textContent = '---';
+  document.getElementById('conf-fill').style.width = '0%';
+  document.getElementById('conf-pct').textContent = '0%';
+  resetEmotions();
+  document.getElementById('face-cards-container').innerHTML = `
+    <div style="font-family:'Share Tech Mono';font-size:9px;color:var(--text-dim);text-align:center;padding:20px 0;letter-spacing:2px;">
+      NO FACE DETECTED
+    </div>`;
+}
+
+// --- Screenshot ---
+function takeScreenshot() {
+  if (!state.running) return;
+  const tmpCanvas = document.createElement('canvas');
+  tmpCanvas.width = overlayCanvas.width;
+  tmpCanvas.height = overlayCanvas.height;
+  const tmpCtx = tmpCanvas.getContext('2d');
+  tmpCtx.save();
+  tmpCtx.scale(-1, 1);
+  tmpCtx.drawImage(video, -tmpCanvas.width, 0, tmpCanvas.width, tmpCanvas.height);
+  tmpCtx.restore();
+  tmpCtx.drawImage(overlayCanvas, 0, 0);
+
+  // Flash effect
+  const flash = document.getElementById('flash');
+  flash.style.opacity = '0.7';
+  setTimeout(() => flash.style.opacity = '0', 150);
+
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0,-5);
+  tmpCanvas.toBlob(blob => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nexus-ai-${timestamp}.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+  log('Screenshot saved', 'ok');
+}
+
+// --- Recording ---
+function toggleRecord() {
+  if (!state.running) return;
+  if (!state.recording) {
+    state.recordChunks = [];
+    const combined = document.createElement('canvas');
+    combined.width = overlayCanvas.width;
+    combined.height = overlayCanvas.height;
+    const comCtx = combined.getContext('2d');
+
+    const drawFrame = () => {
+      if (!state.recording) return;
+      comCtx.save();
+      comCtx.scale(-1,1);
+      comCtx.drawImage(video, -combined.width, 0, combined.width, combined.height);
+      comCtx.restore();
+      comCtx.drawImage(overlayCanvas, 0, 0);
+      requestAnimationFrame(drawFrame);
+    };
+
+    const stream = combined.captureStream(30);
+    state.mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9' });
+    state.mediaRecorder.ondataavailable = e => { if (e.data.size > 0) state.recordChunks.push(e.data); };
+    state.mediaRecorder.onstop = saveRecording;
+    state.mediaRecorder.start(100);
+    state.recording = true;
+    drawFrame();
+
+    document.getElementById('btn-rec').classList.add('recording');
+    document.getElementById('btn-rec').textContent = '■ STOP';
+    setPill('rec-status-pill', 'RECORDING', 'error');
+    log('Recording started', 'ok');
+  } else {
+    state.recording = false;
+    state.mediaRecorder.stop();
+    document.getElementById('btn-rec').classList.remove('recording');
+    document.getElementById('btn-rec').textContent = '● REC';
+    setPill('rec-status-pill', 'IDLE', 'idle');
+    log('Recording stopped', 'warn');
+  }
+}
+
+function saveRecording() {
+  const blob = new Blob(state.recordChunks, { type: 'video/webm' });
+  const timestamp = new Date().toISOString().replace(/[:.]/g,'-').slice(0,-5);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `nexus-ai-${timestamp}.webm`;
+  a.click();
+  URL.revokeObjectURL(url);
+  log('Recording saved', 'ok');
+}
+
+// --- Helpers ---
+function setPill(id, text, cls) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.className = `status-pill ${cls}`;
+  el.innerHTML = `<span class="status-pill-dot"></span>${text}`;
+}
+
+function showLoading(msg) {
+  const ol = document.getElementById('loading-overlay');
+  ol.style.display = 'flex';
+  document.getElementById('loading-sub-text').textContent = msg || '';
+}
+
+function hideLoading() {
+  document.getElementById('loading-overlay').style.display = 'none';
+}
+
+function showError(msg) {
+  document.getElementById('error-msg').textContent = msg;
+  document.getElementById('error-modal').classList.add('show');
+}
+
+function closeError() {
+  document.getElementById('error-modal').classList.remove('show');
+}
+
+function toggleFPSBadge(show) {
+  document.getElementById('fps-badge').style.display = show && state.running ? 'block' : 'none';
+}
+
+function setAccent(color) {
+  accentColor = color;
+  document.documentElement.style.setProperty('--cyan', color);
+  document.documentElement.style.setProperty('--cyan-glow', color + '80');
+  document.documentElement.style.setProperty('--cyan-dim', color + '26');
+  document.documentElement.style.setProperty('--border', color + '33');
+  log('Accent color changed', '');
+}
+
+// --- Init ---
+log('NEXUS-AI system initialized', 'ok');
+log('Awaiting camera command...', '');
+
+// Auto-try loading models in background
+setTimeout(async () => {
+  if (typeof faceapi !== 'undefined') {
+    await loadModels();
+  } else {
+    // Wait for face-api.js to load
+    const interval = setInterval(async () => {
+      if (typeof faceapi !== 'undefined') {
+        clearInterval(interval);
+        await loadModels();
+      }
+    }, 500);
+  }
+}, 500);
+
+// Resize on load
+window.addEventListener('load', resizeCanvas);
+</script>
+
+</body>
+</html>
